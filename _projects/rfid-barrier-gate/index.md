@@ -1,6 +1,6 @@
 ---
 layout: post
-title: "RFID Autonomous Barrier Gate"
+title: "Autonomous Barrier Gate with RFID Access Control"
 description: An automated RFID access-control barrier gate (rev 2) driven by an Arduino Nano, MFRC522 13.56MHz RFID reader (3.3V AMS1117 + resistive dividers), 12V Toyota/DENSO wiper motor, BTS7960 43A H-bridge, fail-safe NC limit switches, NC obstruction safety sensor, and EEPROM Master Card management.
 skills:
   - Arduino Nano
