@@ -1,7 +1,7 @@
 ---
 layout: post
-title: "RFID Barrier Gate Access Control"
-description: An industrial-grade access control barrier gate driven by an Arduino Nano, MFRC522 13.56MHz RFID reader, 12V 5840-31ZY high-torque DC worm gear motor, BTS7960 43A H-bridge driver, dual position limit switches, and an LM2596 buck converter.
+title: "RFID Autonomous Barrier Gate"
+description: An automated RFID access-control barrier gate (rev 2) driven by an Arduino Nano, MFRC522 13.56MHz RFID reader (3.3V AMS1117 + resistive dividers), 12V Toyota/DENSO wiper motor, BTS7960 43A H-bridge, fail-safe NC limit switches, NC obstruction safety sensor, and EEPROM Master Card management.
 skills:
   - Arduino Nano
   - C++
@@ -9,8 +9,8 @@ skills:
   - SPI Protocol
   - BTS7960 Motor Driver
   - Worm Gear Motor
-  - Access Control
-  - Hardware Position Tracking
+  - Fail-Safe Controls
+  - Embedded State Machines
 
 main-image: /cover.jpg
 order: 7
@@ -18,53 +18,46 @@ order: 7
 
 ## Overview
 
-A robust physical **RFID-based access control barrier gate** engineered for parking facilities, private compounds, and automated checkpoints. Built on the **Arduino Nano**, the system reads 13.56 MHz MIFARE RFID cards and keyfobs via SPI, validates credentials against an internal whitelist, and drives a high-torque **12V DC worm gear motor (5840-31ZY)** through an industrial **BTS7960 43A H-bridge driver**.
+An **autonomous RFID-based access control barrier gate** (hardware revision `rev 2`, firmware `v1.0` prototype) designed to regulate vehicular and pedestrian access for automotive service bays, smart residential perimeters, and robotics laboratories. Built around an **Arduino Nano**, the system authenticates 13.56 MHz MIFARE Classic cards with an **RC522** module (using on-device EEPROM Master Card enrolment for up to 50 cards) and actuates a **100 cm aluminium-composite-panel (ACP) arm** via a **12 V Toyota/DENSO windshield wiper motor** (`85110-48080` / `159200-5542`) and a **BTS7960 43 A H-bridge**.
 
-Physical gate geometry is tracked deterministically using dual micro limit switches for full open ($90^\circ$) and closed ($0^\circ$) positions, providing fail-safe motor shut-off and eliminating mechanical over-travel.
+Gate travel is bounded by **normally-closed (NC) fail-safe limit switches** (`0°` closed and `90°` open), guarded by an **NC obstruction sensor** (`A0`), and driven with PWM soft-start ramping and learned-travel creep deceleration.
 
 ---
 
-## System Components & Hardware Architecture
+## System Components & Hardware Architecture (Rev 2)
 
 | Component | Specification | Role |
 |-----------|--------------|------|
-| **Arduino Nano** | ATmega328P (16 MHz) | Central logic controller |
-| **MFRC522** | 13.56 MHz RFID module | Contactless card/fob authentication (3.3V logic via SPI) |
-| **Worm Gear Motor** | 12V DC 5840-31ZY | High-torque non-backdrivable barrier boom drive |
-| **BTS7960 Driver** | 43A High-Power H-Bridge | Industrial motor drive handling stall currents without overheating |
-| **Limit Switches** | 2× Roller lever micro switches | Hardware position detection: $0^\circ$ (Closed) & $90^\circ$ (Open) |
-| **LM2596 Buck Converter** | DC-DC step-down (12V $\rightarrow$ 5.0V) | Deterministic, thermally safe 5V power for Nano & logic |
-| **12V 7Ah SLA Battery** | Sealed lead-acid accumulator | Heavy-duty power source for motor & logic |
-| **Barrier Arm** | 100cm ACP hollow boom (fixed at 20cm mark) | Lightweight, durable physical gate barrier |
+| **Arduino Nano** | ATmega328P (`16 MHz`) | Non-blocking 5-state machine & access logic |
+| **MFRC522** | `13.56 MHz` RFID (`3.3 V` SPI via `AMS1117-3.3` & `1 kΩ / 2 kΩ` dividers) | Contactless card/fob authentication |
+| **Wiper Motor** | `12 V` Toyota `85110-48080` / DENSO `159200-5542` (Layout A: `T1` low-speed to `M+`, `T5` ground to `M-`) | Self-locking worm-gear drive (mounted with insulating bushings) |
+| **BTS7960 Driver** | `43 A` H-Bridge (`R_EN`/`L_EN` on `A1`/`A2`, `10 kΩ` pull-downs) | Bidirectional PWM motor drive with hardware disable |
+| **Limit Switches** | `2× V-156-1C25` wired **NC** (`D2` Closed, `D3` Open) + `100 nF` noise caps | Fail-safe end-of-travel detection (broken wire stops motor) |
+| **Obstruction Sensor** | IR beam or inductive loop wired **NC** (`A0`) | Stops and reopens closing gate on obstruction or fault |
+| **LM2596 + Protection** | `15 A` fuse, reverse-polarity protection, `SMBJ15A` TVS, `1000 µF` cap, LM2596 (`5.0 V` logic) | Protected `12 V` motor rail & regulated `5 V` logic rail |
+| **Indicators** | Green LED (`D4`), Red LED (`D7`), `5 V` buzzer via `2N2222` (`D8`) | State, learn-mode, and fault audio-visual feedback |
+| **Barrier Arm** | `100 cm × 5 cm` solid yellow ACP strip | Physical barrier arm |
 
 ---
 
 ## Power Distribution & Wiring Architecture
 
-- **12V Main Bus**: 12V battery power feeds directly to the BTS7960 driver ($B+/B-$) and the LM2596 buck converter input ($IN+/IN-$).
-- **Regulated 5V Rail**: Buck converter outputs a stabilized 5.0V to the Arduino Nano $5V$ and $GND$ pins.
-- **Motor Control**: BTS7960 $LPWM$ and $RPWM$ connect to Nano Digital Pins 5 and 6, while enable lines ($L\_EN$, $R\_EN$) tie to 5V.
-- **Position Tracking**: Dual micro limit switches utilize internal pull-up resistors (`INPUT_PULLUP`):
-  - Open Limit ($90^\circ$): Nano Pin D2 $\rightarrow$ NO, COM $\rightarrow$ GND
-  - Closed Limit ($0^\circ$): Nano Pin D3 $\rightarrow$ NO, COM $\rightarrow$ GND
-- **Access Control (SPI)**: MFRC522 powered strictly at 3.3V with SPI lines on Pins 9 (RST), 10 (SDA), 11 (MOSI), 12 (MISO), and 13 (SCK).
+- **Protected 12 V Bus:** `12 V` battery feeds a `15 A` fuse, reverse-polarity protection, and `SMBJ15A` TVS into the BTS7960 (`B+`/`B-` with `1000 µF / 25 V` decoupling) and the LM2596 buck converter (`IN+`/`IN-`).
+- **Regulated 5.0 V & 3.3 V Rails:** LM2596 (set to `5.0 V` under no load) powers Nano `5V`, BTS7960 `VCC`, obstruction sensor, buzzer `+`, and an `AMS1117-3.3` regulator for RC522 `3.3V`.
+- **Motor Control:** `RPWM` (`D5`, open) and `LPWM` (`D6`, close) with firmware-gated `R_EN` (`A1`) / `L_EN` (`A2`) and `4 × 10 kΩ` pull-downs; `100 nF` caps filter `D2`/`D3` NC limit lines.
+- **RC522 SPI Level Shifting:** `RST` (`D9`), `SDA` (`D10`), `MOSI` (`D11`), and `SCK` (`D13`) drop `5 V` to `~3.3 V` via `1 kΩ / 2 kΩ` resistive dividers (`MISO` on `D12` connects directly).
 
 ---
 
-## Access Control Flow
+## Access Control & Safety Flow
 
-1. **Idle Closed State**: Barrier rests at closed position ($0^\circ$), Closed Limit Switch engaged, motor stopped.
-2. **Card Scan**: MFRC522 reads tag UID via hardware SPI.
-3. **Whitelist Validation**: Firmware verifies UID against stored authorized database.
-4. **Authorized Gate Raise**:
-   - BTS7960 powers motor forward to lift the 100cm barrier.
-   - Motor automatically shuts off the instant the $90^\circ$ Open Limit Switch triggers.
-   - System holds gate open for a programmable clearance dwell period (e.g., 5 seconds).
-5. **Deterministic Closure**: Motor reverses until the $0^\circ$ Closed Limit Switch triggers, locking the worm gear in place.
-6. **Denied Access**: Unauthorized tags trigger an audio alert, maintaining the barrier securely closed.
+1. **Startup Homing:** Checks `NC` limits (`D2`/`D3`). If arm position is unknown, emits 4 warning beeps and closes slowly at `PWM_CREEP` with obstruction sensing active.
+2. **Master Card & EEPROM Learn Mode:** The first card tapped after upload becomes the Master Card; tapping Master opens a 10 s Learn Mode (both LEDs solid) to add or remove up to 50 user cards without a PC.
+3. **Opening & Learned-Travel Creep:** Stored card ramps motor smoothly from `PWM_MIN` (`60`) to `PWM_CRUISE` (`110`), learning full travel time and creeping (`PWM_CREEP` `70`) for the final 20% of subsequent strokes.
+4. **Auto-Close & Obstruction Reversal:** Waits `8000 ms` (`AUTO_CLOSE_MS`), emits 3 pre-close warning beeps, and closes with a periodic beep. Any obstruction (`A0`), valid card tap, or fault during closing stops or reverses safely.
 
 ---
 
 ## Source Code & Documentation
 
-🔗 [View on GitHub: youniquestar/rfid-barrier-gate](https://github.com/youniquestar/rfid-barrier-gate)
+🔗 [View on GitHub: youniquestar/autonomous-rfid-barrier-gate](https://github.com/youniquestar/autonomous-rfid-barrier-gate)
