@@ -36,7 +36,7 @@ Gate travel is bounded by **normally-closed (NC) fail-safe limit switches** (`0�
 | **Obstruction Sensor** | IR beam or inductive loop wired **NC** (`A0`) | Stops and reopens closing gate on obstruction or fault |
 | **LM2596 + Protection** | `15 A` fuse, reverse-polarity protection, `SMBJ15A` TVS, `1000 µF` cap, LM2596 (`5.0 V` logic) | Protected `12 V` motor rail & regulated `5 V` logic rail |
 | **Indicators** | Green LED (`D4`), Red LED (`D7`), `5 V` buzzer via `2N2222` (`D8`) | State, learn-mode, and fault audio-visual feedback |
-| **Barrier Arm** | `100 cm × 5 cm` solid yellow ACP strip | Physical barrier arm |
+| **Barrier Arm** | `100 cm × 5 cm` solid yellow ACP strip *(counterweight & external support bearing optional depending on weight, length & material)* | Physical barrier arm |
 
 ---
 
